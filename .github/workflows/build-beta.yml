@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Beta version, e.g. 0.1.0-beta.2"
+        description: "Beta version, e.g. 0.2.0-beta.1 (the one in package.json at that commit)"
         required: true
       ref:
         description: "Branch, tag or commit of the private source"
@@ -130,13 +130,16 @@ jobs:
           path: source
       - uses: actions/setup-node@v4
         with:
-          node-version: 24.14.0
+          node-version: 24.24.0
       - name: Install dependencies
         working-directory: source
         run: bash "$RUNNER_TEMP/quiet.sh" "npm ci" npm ci
-      - name: Set the beta version
+      - name: The commit carries this version
         working-directory: source
-        run: bash "$RUNNER_TEMP/quiet.sh" "Set version $VERSION" npm version "$VERSION" --no-git-tag-version --allow-same-version
+        run: |
+          # The app, the installers, the notes and the tag all name one commit, so the version is part of it.
+          [ "$(node -p "require('./package.json').version")" = "$VERSION" ] \
+            || { echo "::error::package.json at this commit has another version than $VERSION. Build the release commit."; exit 1; }
       - name: Build installers
         working-directory: source
         run: bash "$RUNNER_TEMP/quiet.sh" "Build $TARGET installers" node desktop/package.cjs "$TARGET" --release
@@ -211,7 +214,7 @@ jobs:
           path: source
       - uses: actions/setup-node@v4
         with:
-          node-version: 24.14.0
+          node-version: 24.24.0
       - name: Checksums, manifest, notes; remove non-public files
         working-directory: source
         env:
@@ -219,7 +222,7 @@ jobs:
         run: |
           [ "$(gh release view "$TAG" -R "$RELEASES_REPO" --json isDraft --jq .isDraft)" = "true" ] \
             || { echo "::error::$TAG must still be a draft to be finished"; exit 1; }
-          npm version "$VERSION" --no-git-tag-version --allow-same-version > /dev/null
+          [ "$(node -p "require('./package.json').version")" = "$VERSION" ] || { echo "::error::Not the release commit"; exit 1; }
           gh release download "$TAG" -R "$RELEASES_REPO" -D release-artifacts/downloaded
           for t in darwin-arm64 win32-x64; do
             mkdir -p "release-artifacts/$t"
